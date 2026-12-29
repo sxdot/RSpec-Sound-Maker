@@ -5,6 +5,7 @@
 
 A folder is searched with everything in it. Each pack's sounds go into OUTDIR/<pack name>. The packages are only read.
 Needs Python 3.9+ and nothing else. It opens the packages of Forza Motorsport 2, 3 and 4 (LIVE and PIRS files).
+The app does the same under Import.
 """
 import hashlib, io, re, sys, zipfile
 from pathlib import Path
@@ -75,18 +76,15 @@ def wanted(name):
 
 
 def sounds(package):
+    """-> [(file name, a call that reads it)], by name"""
     files = list(package.files())
-    loose = [(n, e) for n, e in files if wanted(n)]
-    for name, e in loose:
-        yield Path(name).name, package.read(e)
-    if loose:
-        return
-    for name, e in files:                        # some Motorsport 2 packs keep the sounds in a ZIP
-        if name.lower().endswith(".zip"):
-            z = zipfile.ZipFile(io.BytesIO(package.read(e)))
-            for i in z.infolist():
-                if wanted(i.filename):
-                    yield Path(i.filename).name, z.read(i)
+    found = [(Path(n).name, lambda e=e: package.read(e)) for n, e in files if wanted(n)]
+    if not found:                                # some Motorsport 2 packs keep the sounds in a ZIP
+        for name, e in files:
+            if name.lower().endswith(".zip"):
+                z = zipfile.ZipFile(io.BytesIO(package.read(e)))
+                found += [(Path(i.filename).name, lambda z=z, i=i: z.read(i)) for i in z.infolist() if wanted(i.filename)]
+    return sorted(found, key=lambda f: f[0].lower())
 
 
 def main():
@@ -104,9 +102,9 @@ def main():
             continue
         folder, n = out / (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", package.name).strip(" .") or path.name), 0
         try:
-            for name, data in sounds(package):
+            for name, read in sounds(package):
                 folder.mkdir(parents=True, exist_ok=True)
-                (folder / name).write_bytes(data)
+                (folder / name).write_bytes(read())
                 n += 1
         except (ValueError, OSError, zipfile.BadZipFile, NotImplementedError) as e:
             print(f"{package.name}: stopped, {e}")

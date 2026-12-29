@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import soundpack
+import forza_dlc
 import export
 
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QRunnable, QSettings, Qt, QThreadPool, QUrl, Signal
@@ -15,8 +16,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
     QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-NAME, VERSION = "R-Spec Sound Maker", "1.0.0"
-GUIDE = "https://claude.ai/artifact/DM8MzkyoHPdngNjKDS5peU"
+NAME, VERSION = "R-Spec Sound Maker", "1.1.0"
+GUIDE = "https://github.com/sxdot/RSpec-Sound-Maker/blob/main/docs/guide.md"
 AUDIO = (".wav", ".flac", ".ogg", ".mp3", ".aif", ".aiff", ".m4a", ".opus")
 AUDIO_FILTER = "Sounds (" + " ".join("*" + e for e in AUDIO) + ")"
 FORZA = 0.91875      # an Xbox 360 Forza loop's true revs / the revs in its name (44.1 / 48 kHz)
@@ -379,12 +380,21 @@ class MakePage(QWidget):
 class ImportPage(QWidget):
     def __init__(self, win):
         super().__init__()
-        self.win, self.sounds, self.forza = win, [], False
+        self.win, self.sounds, self.forza, self.pack = win, [], False, []
         v = QVBoxLayout(self)
-        v.addWidget(note("Take the loops out of an Xbox 360 Forza sound file (<b>.fsb</b>: Motorsport 2 to 4, Horizon 1 and 2) or of a bank of the "
+        v.addWidget(note("Take the loops out of an Xbox 360 Forza sound file (<b>.fsb</b>: Motorsport 2 to 4, Horizon 1 and 2), of a Forza DLC pack, or of a bank of the "
                          "game (<b>.engn</b>, or a disc file such as sound/engine/60008). Then listen to them and use them in your own sound."))
         self.title = QLabel("Nothing opened")
         v.addLayout(row(button("Open a file…", self.choose), self.title, None))
+        self.inside = QComboBox()                # the sound files of an open DLC pack
+        self.inside.setMinimumWidth(320)
+        self.inside.setMaxVisibleItems(25)
+        self.inside.currentIndexChanged.connect(self.open_inside)
+        self.inside_row = QWidget()
+        self.inside_row.setLayout(row(QLabel("Sound file in this pack"), self.inside, None))
+        self.inside_row.layout().setContentsMargins(0, 0, 0, 0)
+        self.inside_row.hide()
+        v.addWidget(self.inside_row)
         self.set = QComboBox()
         self.set.setMinimumWidth(220)
         self.set.currentIndexChanged.connect(self.show_set)
@@ -410,9 +420,56 @@ class ImportPage(QWidget):
             self.open(p)
 
     def open(self, path):
-        path, out = Path(path), self.win.temp()
+        path = Path(path)
+        with open(path, "rb") as f:
+            if f.read(4) in (b"LIVE", b"PIRS", b"CON "):
+                return self.open_pack(path)
+        self.inside_row.hide()
+        self.convert(path, lambda: None)
+
+    def open_pack(self, path):
+        def work():
+            try:
+                pack = forza_dlc.Package(path)
+                return pack.name or path.name, forza_dlc.sounds(pack)
+            except (ValueError, IndexError, NotImplementedError, forza_dlc.zipfile.BadZipFile) as e:
+                soundpack.die(f"{path.name} could not be read: {e}")
+
+        def then(result, _):
+            name, files = result
+            if not files:
+                return self.win.tell(f"{name} has no car sounds. Track packs and some small packs have none.")
+            self.pack = files
+            self.inside.blockSignals(True)
+            self.inside.clear()
+            self.inside.addItems([n for n, _ in files])
+            self.inside.blockSignals(False)
+            self.inside_row.show()
+            self.pack_name = name
+            self.open_inside(0)
+        self.win.work("Reading " + path.name, work, then)
+
+    def open_inside(self, i):
+        if i < 0:
+            return
+        name, read = self.pack[i]
+        path = self.win.temp() / name
+
+        def fetch():
+            try:
+                path.write_bytes(read())
+            except ValueError as e:
+                soundpack.die(f"{name} could not be read: {e}")
+        self.convert(path, lambda: self.title.setText(f"{self.pack_name}: {len(self.pack)} sound files. {self.title.text()}"), fetch)
+
+    def convert(self, path, after, fetch=None):
+        out = self.win.temp()
+        self.sounds = []                         # nothing of the last file stays when this one fails
+        self.set.clear(), self.table.setRowCount(0), self.title.setText("Nothing opened")
 
         def work():
+            if fetch:
+                fetch()
             with open(path, "rb") as f:
                 kind = f.read(4)
             if kind in (b"FSB3", b"FSB4"):
@@ -420,12 +477,12 @@ class ImportPage(QWidget):
             elif kind == b"ENGN":
                 soundpack.cmd_unpack(SimpleNamespace(bank=path, outdir=out))
             else:
-                soundpack.die(f"{path.name} is neither an Xbox 360 Forza .fsb nor an engine bank of the game")
+                soundpack.die(f"{path.name} is not an Xbox 360 Forza .fsb, a Forza DLC pack or an engine bank of the game")
             files = sorted(out.glob("*.wav"))
             if not files:
                 soundpack.die(f"{path.name} has no sound this app can read")
             return kind, files
-        self.win.work("Reading " + path.name, work, lambda r, log: self.opened(path, r, log))
+        self.win.work("Reading " + path.name, work, lambda r, log: (self.opened(path, r, log), after()))
 
     def opened(self, path, result, log):
         kind, self.sounds = result
@@ -567,7 +624,7 @@ class AboutPage(QWidget):
             "<li>Check that each loop has the revs it was recorded at, and press <b>Play from idle to top</b>.</li>"
             "<li>Add turbo, gear, blow-off and backfire sounds if you want them.</li>"
             "<li>Choose the car mod's folder and press <b>Save the sounds</b>.</li></ol>"
-            f"<p><a href='{GUIDE}'>The full tutorial</a></p>"
+            f"<p><a href='{GUIDE}'>The full guide</a></p>"
             "<p>In the game, your own turbo and blow-off are heard from the in-car views only.</p>"
             "<p>Sounds taken from other games are copyrighted: keep them for your own use, or publish at your own risk.</p>"
             "<p>This app uses Qt (LGPL) through PySide6, and runs FFmpeg (GPL) as a separate program. See LICENSES.txt beside the app.</p>"))

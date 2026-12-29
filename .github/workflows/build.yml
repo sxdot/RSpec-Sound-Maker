@@ -4,7 +4,7 @@ name: Sound Maker
 on:
   push:
     branches: [main]
-    paths: ['soundpack.py', 'app/**', '.github/workflows/build.yml']
+    paths: ['soundpack.py', 'forza_dlc.py', 'app/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:

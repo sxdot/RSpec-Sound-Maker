@@ -1,0 +1,32 @@
+# Publishes the files of a finished build as a release, without building again.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "The build run's number (in its address); more than one, with spaces, when a system was built apart", required: true }
+      version: { description: 'Version, such as 1.1.0', required: true }
+      notes: { description: 'What is new', required: true }
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - run: |
+          for r in $RUN; do gh run download "$r" -p 'rspec-sound-maker-*' -D "files/$r"; done
+          mv files/*/*/* .
+          sha256sum rspec-sound-maker-*
+          [ "$(ls rspec-sound-maker-* | wc -l)" = 4 ]
+          gh release create "v$VERSION" rspec-sound-maker-* --target "$(gh run view "${RUN%% *}" --json headSha -q .headSha)" \
+            --title "R-Spec Sound Maker $VERSION" --notes "$NOTES"
