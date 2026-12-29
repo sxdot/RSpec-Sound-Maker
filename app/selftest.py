@@ -1,8 +1,8 @@
 """What the built app checks of itself, on each system: its ffmpeg, its window, and the files it writes."""
-import math, subprocess, time, traceback
+import hashlib, io, math, struct, subprocess, time, traceback, zipfile
 from pathlib import Path
 
-import export, soundpack
+import export, forza_dlc, soundpack
 
 
 def tone(path, hz, seconds=0.5, rate=44100):
@@ -15,6 +15,36 @@ def tone(path, hz, seconds=0.5, rate=44100):
 def pitch(samples, rate):
     ups = sum(1 for a, b in zip(samples, samples[1:]) if a < 0 <= b)
     return ups * rate / len(samples)
+
+
+def package(path, name, files):
+    """A small Xbox 360 package, as Forza's DLC: a header, then 4 KB blocks with a table of their hashes before every 170."""
+    listing, blocks = bytearray(), [b""]
+    parents = {}
+    for full, data in files.items():
+        up = -1
+        for part in full.split("/")[:-1]:
+            if (up, part) not in parents:
+                parents[up, part] = len(listing) // 64
+                listing += part.encode().ljust(40, b"\0") + bytes([len(part) | 128]) + bytes(9) + struct.pack(">hIII", up, 0, 0, 0)
+            up = parents[up, part]
+        last, first = full.split("/")[-1], len(blocks)
+        blocks += [data[i:i + 4096].ljust(4096, b"\0") for i in range(0, len(data), 4096)]
+        listing += (last.encode().ljust(40, b"\0") + bytes([len(last)]) + bytes(6) + first.to_bytes(3, "little")
+                    + struct.pack(">hIII", up, len(data), 0, 0))
+    assert len(listing) <= 4096 and 170 < len(blocks) < 340
+    blocks[0] = bytes(listing.ljust(4096, b"\0"))
+    head = bytearray(0xB000)
+    head[:4], head[0x340:0x344], head[0x37B] = b"LIVE", struct.pack(">I", 0xAD0E), 1
+    head[0x37C:0x37E] = b"\1\0"
+    head[0x411:0x411 + 2 * len(name)] = name.encode("utf-16-be")
+    out = bytes(head)
+    for g in range(0, len(blocks), 170):
+        group = blocks[g:g + 170]
+        out += bytes(4096) if g else b""         # the table of tables stands before the second group
+        out += b"".join(hashlib.sha1(b).digest() + b"\x80" + (g + i + 1).to_bytes(3, "big") for i, b in enumerate(group)).ljust(4096, b"\0")
+        out += b"".join(group)
+    path.write_bytes(out)
 
 
 def run(app, win, out):
@@ -82,6 +112,35 @@ def run(app, win, out):
         assert [r for r, _ in win.load.table.loops()] == [1000, 3000, 6000]
         app.processEvents()
         assert win.grab().save(str(out / "import.png"))
+        # A DLC pack, with the sounds as files and in a ZIP
+        bank, big = (mod / "sounds" / "engine.engn").read_bytes(), bytes(range(256)) * 2800
+        inside = "Media/DLCZips/1/Media/audio/cars/"
+        package(out / "pack", "Test Pack", {"Media/DLCZips/1.zip": big, inside + "Engines/Soundbanks/LOD1/b_Exh.fsb": bank,
+                                            inside + "Engines/Soundbanks/LOD2/b_Exh.fsb": bank, inside + "Turbos/a.fsb": bank})
+        z = io.BytesIO()
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("media/audio/cars/Engines/Soundbanks/LOD1/c.fsb", bank), f.writestr("big", big)
+        package(out / "zipped", "Zipped", {"Media/DLCZips/1.zip": z.getvalue()})
+        for pack, names in (("pack", ["a.fsb", "b_Exh.fsb"]), ("zipped", ["c.fsb"])):
+            win.load.open(out / pack), wait()
+            assert [win.load.inside.itemText(i) for i in range(win.load.inside.count())] == names
+            win.load.inside.setCurrentIndex(len(names) - 1), wait()
+            assert not win.load.inside_row.isHidden() and names[-1] in win.load.title.text(), win.load.title.text()
+            assert [r for r, _ in win.load.table.loops()] == [1000, 3000, 6000]
+            win.load.inside.setCurrentIndex(0), wait()
+        app.processEvents()
+        assert win.grab().save(str(out / "pack.png"))
+        bad = bytearray((out / "pack").read_bytes())
+        bad[-5000] ^= 1
+        (out / "bad").write_bytes(bad)
+        found = dict(forza_dlc.sounds(forza_dlc.Package(out / "bad")))
+        try:
+            found["a.fsb"]()
+            raise AssertionError("a damaged pack was not noticed")
+        except ValueError:
+            pass
+        win.load.open(mod / "sounds" / "engine.engn"), wait()
+        assert win.load.inside_row.isHidden()
         win.load.use.setCurrentIndex(1), win.load.send()
         assert make.banks["exhaust"].table.rowCount() == 3
         make.banks["engine"].table.item(1, 0).setText("1000")

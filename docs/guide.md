@@ -66,6 +66,8 @@ Motorsport 2 also has a `LOD2` folder. Those are shorter copies: use `LOD1`.
 
 ## Get the sounds out of Forza DLC
 
+Opening DLC packs in the app needs Sound Maker 1.1.0 or later.
+
 Car packs often bring engines that are not on the disc, such as the Audi R15 diesel in Motorsport 3's Stig's Garage pack.
 
 **Find the packages.** A DLC pack is one large file, usually with a long name of letters and digits and no ending. It sits in a
@@ -85,19 +87,25 @@ The third folder is the game:
 
 If your download is a ZIP or RAR, unpack that first.
 
-**Copy the sounds out.** The app cannot open the packages themselves, so this repository has a small script for it. It needs
-[Python](https://www.python.org/downloads/) 3.9 or later. Download
-[`forza_dlc.py`](https://raw.githubusercontent.com/sxdot/RSpec-Sound-Maker/main/forza_dlc.py) (right-click, **Save link as**), put
-it beside your DLC folder and run:
+**Open a pack in the app.**
+
+1. Open **Import**, press **Open a file…** and choose the pack.
+2. Pick a file in **Sound file in this pack**. Each opens by itself in a few seconds.
+3. Go on as with a file from a disc, under [Import the loops](#import-the-loops).
+
+![The Import page with a Motorsport 4 DLC pack open](images/dlc.png)
+
+Packs are only read, never changed. Track packs have no car sounds, and the app tells you so.
+
+**Copy the sounds out of many packs at once.** This is optional. The script
+[`forza_dlc.py`](https://raw.githubusercontent.com/sxdot/RSpec-Sound-Maker/main/forza_dlc.py) (right-click, **Save link as**) needs
+[Python](https://www.python.org/downloads/) 3.9 or later:
 
 ```bash
 python3 forza_dlc.py "My DLC folder" dlc_sounds
 ```
 
-On Windows, write `py` instead of `python3`.
-
-You can give it one package or a folder with many. `dlc_sounds` then has a folder for each pack, with its `.fsb` files inside. The
-packages are only read, never changed. Track packs have no car sounds, so they show 0 files.
+On Windows, write `py` instead of `python3`. `dlc_sounds` then has a folder for each pack, with its `.fsb` files inside.
 
 Horizon 1 and 2 DLC has not been tried.
 
@@ -248,8 +256,8 @@ If two mods bring the same file, the one higher in the game's Mods list wins.
 | Problem | Try this |
 |---|---|
 | The ISO shows only a video or a few files | Use `extract-xiso` or `xdvdfs`, not a ZIP or ISO program |
-| The script says "not an Xbox 360 package" | Unpack the ZIP or RAR first, and choose the large file with the long name |
-| The script says "damaged at block…" | The package is incomplete; copy or download it again |
+| The app says a pack "is not an Xbox 360 Forza .fsb, a Forza DLC pack…" | Unpack the ZIP or RAR first, and choose the large file with the long name |
+| "damaged at block…" | The package is incomplete; copy or download it again |
 | Loops are called `unnamed` and have no revs | A few Motorsport 3 files lost their names. Use the same engine from Motorsport 4 or Horizon |
 | "are both at … rpm" when saving | Two loops have the same revs, often from mixing `ExhL` and `ExhR`. Remove one set |
 | The car has its old sounds | `[sounds]` needs GT4 R-Spec 1.2.0 or later. Also check that the mod is on |
