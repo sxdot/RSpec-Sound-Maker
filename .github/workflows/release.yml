@@ -28,5 +28,5 @@ jobs:
           mv files/*/*/* .
           sha256sum rspec-sound-maker-*
           [ "$(ls rspec-sound-maker-* | wc -l)" = 4 ]
-          gh release create "v$VERSION" rspec-sound-maker-* --target "$(gh run view "${RUN%% *}" --json headSha -q .headSha)" \
+          gh release create "v$VERSION" rspec-sound-maker-* --target "$GITHUB_SHA" \
             --title "R-Spec Sound Maker $VERSION" --notes "$NOTES"
