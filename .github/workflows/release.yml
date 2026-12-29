@@ -4,7 +4,7 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      run: { description: "The build run's number (in its address)", required: true }
+      run: { description: "The build run's number (in its address); more than one, with spaces, when a system was built apart", required: true }
       version: { description: 'Version, such as 1.1.0', required: true }
       notes: { description: 'What is new', required: true }
 
@@ -24,9 +24,9 @@ jobs:
       NOTES: ${{ inputs.notes }}
     steps:
       - run: |
-          gh run download "$RUN" -p 'rspec-sound-maker-*' -D files
-          mv files/*/* .
+          for r in $RUN; do gh run download "$r" -p 'rspec-sound-maker-*' -D "files/$r"; done
+          mv files/*/*/* .
           sha256sum rspec-sound-maker-*
           [ "$(ls rspec-sound-maker-* | wc -l)" = 4 ]
-          gh release create "v$VERSION" rspec-sound-maker-* --target "$(gh run view "$RUN" --json headSha -q .headSha)" \
+          gh release create "v$VERSION" rspec-sound-maker-* --target "$(gh run view "${RUN%% *}" --json headSha -q .headSha)" \
             --title "R-Spec Sound Maker $VERSION" --notes "$NOTES"
