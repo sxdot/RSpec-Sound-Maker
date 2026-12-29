@@ -1,0 +1,84 @@
+# R-Spec Sound Maker for Linux, Windows and macOS: built, then run once with --self-test.
+name: Sound Maker
+
+on:
+  push:
+    branches: [main]
+    paths: ['soundpack.py', 'app/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sound-maker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86_64 }
+          - { os: windows-2022, name: windows-x64 }
+          - { os: macos-15, name: macos-apple-silicon }
+          - { os: macos-15-intel, name: macos-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      FILE: rspec-sound-maker-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libva2 libva-drm2 libva-x11-2 libegl1 libgl1 libpulse0 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 xvfb
+      - run: pip install -r app/requirements.txt -r app/requirements-build.txt
+      - name: Build
+        working-directory: app
+        run: |
+          pyinstaller --noconfirm --windowed --name "R-Spec Sound Maker" --icon icon.png --paths .. \
+            --add-data "icon.png${{ runner.os == 'Windows' && ';' || ':' }}." --hidden-import selftest \
+            --collect-all imageio_ffmpeg --osx-bundle-identifier org.gt4rspec.soundmaker app.py
+          cp LICENSES.txt ../README.md "dist/R-Spec Sound Maker/"
+      - name: The built app checks itself
+        working-directory: app
+        run: |
+          APP="dist/R-Spec Sound Maker/R-Spec Sound Maker"
+          [ "$RUNNER_OS" = macOS ] && APP="dist/R-Spec Sound Maker.app/Contents/MacOS/R-Spec Sound Maker"
+          case "$RUNNER_OS" in
+            Linux) timeout 300 xvfb-run -a "$APP" --self-test selftest-out || FAILED=1 ;;
+            *) "$APP" --self-test selftest-out || FAILED=1 ;;
+          esac
+          cat selftest-out/self-test.log
+          grep -q '^PASS' selftest-out/self-test.log && [ -z "$FAILED" ]
+          grep '^ffmpeg: ' selftest-out/self-test.log | grep -q imageio_ffmpeg
+      - name: Pack
+        working-directory: app/dist
+        run: |
+          case "$RUNNER_OS" in
+            Linux) tar -czf "../../$FILE.tar.gz" "R-Spec Sound Maker" ;;
+            Windows) 7z a -bso0 "../../$FILE.zip" "R-Spec Sound Maker" ;;
+            macOS) mkdir pack && cp -R "R-Spec Sound Maker.app" ../LICENSES.txt ../../README.md pack/ && ditto -c -k pack "../../$FILE.zip" ;;
+          esac
+          ls -l ../../$FILE.*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}.*
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-test-${{ matrix.name }}
+          path: |
+            app/selftest-out/*.png
+            app/selftest-out/*.log

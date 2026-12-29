@@ -1,0 +1,14 @@
+R-Spec Sound Maker comes with these programs and libraries of others:
+
+FFmpeg              GNU General Public License, version 2 or later (parts version 3)
+                    Run as a separate program. License and source code: https://ffmpeg.org
+                    Builds and their build scripts: https://github.com/imageio/imageio-binaries
+imageio-ffmpeg      BSD 2-Clause, https://github.com/imageio/imageio-ffmpeg
+Qt 6                GNU Lesser General Public License, version 3, https://www.qt.io
+                    Source code: https://download.qt.io/official_releases/qt
+PySide6, Shiboken6  GNU Lesser General Public License, version 3
+                    Source code: https://code.qt.io/cgit/pyside/pyside-setup.git
+Python              Python Software Foundation License, https://www.python.org
+PyInstaller         GPL with an exception for the programs it packs, https://pyinstaller.org
+
+The Qt libraries are separate files in the app's folder and can be replaced with your own builds.
